@@ -405,3 +405,29 @@ func realPath(t *testing.T, p string) string {
 	assert.NilError(t, err)
 	return r
 }
+
+func TestCLI_Install_SetsOutputs(t *testing.T) {
+	tests := []struct {
+		name        string
+		args        []string
+		wantVersion string
+	}{
+		{name: "partial spec", args: []string{"--python-version", "3.13"}, wantVersion: "3.13.1"},
+		{name: "free-threaded", args: []string{"--python-version", "3.13t"}, wantVersion: "3.13.1t"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, binDir := installEnv(t)
+			s, run := sandbox(t)
+
+			out, err := run(t, nil, installArgs(srv, binDir, tc.args...)...)
+			assert.NilError(t, err, "output: %s", out)
+
+			got := s.Cache.Outputs()
+			assert.Check(t, cmp.Equal(got["version"], tc.wantVersion))
+			path, _ := got["path"].(string)
+			assert.Check(t, strings.Contains(path, tc.wantVersion+"-"), "path %q", path)
+			assert.Check(t, cmp.Len(got, 2))
+		})
+	}
+}

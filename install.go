@@ -72,10 +72,13 @@ func (c *installCmd) Run(ctx context.Context, client *sdk.Client) error {
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "setup-python: pyenv rehashes after pip install, so the executables of what pip installs resolve by name\n")
-		return nil
+	} else {
+		reportUserInstalls(root, linked.Dir)
 	}
-	reportUserInstalls(root, linked.Dir)
-	return nil
+	if spec.Freethreaded {
+		version += "t"
+	}
+	return setOutputs(ctx, client, version, linked.Root)
 }
 
 // reportLinked says where Link made the install at root resolvable from.

@@ -159,6 +159,37 @@ again. A cache problem never fails the job. Turn it off with `--cache=false`.
 | `--bin-dir` | (empty) | Link `python` and `pip` into this directory instead of discovering one on `PATH` |
 | `--cache` | true | Set `--cache=false` to disable caching the install |
 
+## Outputs
+
+The default command, `setup-python`, sets two outputs once Python is
+installed. Give the step an `id` and later steps in the job read them with
+`${{ steps.<id>.outputs.<name> }}`. `install-packages` sets none.
+
+| Output | Type | Holds |
+|--------|------|-------|
+| `version` | string | The exact Python version installed, such as `3.13.1`, or `3.13.1t` for a free-threaded build, not the spec you asked for |
+| `path` | string | The root directory of the Python install |
+
+They are not set when no version is asked for and the Python already on `PATH`
+is used, since nothing is installed.
+
+The resolved version is useful in a cache key, where `3.13` or a range does not
+say what was installed:
+
+```yaml
+- setup-python:
+    id: python
+    with:
+      python-version: "3.13"
+- restore_cache:
+    key: v1-deps-{{ checksum "requirements.txt" }}-${{ steps.python.outputs.version }}
+- run: pip install -r requirements.txt
+- save_cache:
+    key: v1-deps-{{ checksum "requirements.txt" }}-${{ steps.python.outputs.version }}
+    paths:
+      - ~/.cache/pip
+```
+
 ## Installing dependencies
 
 `install-packages` detects the package manager from the files in `--app-dir`,
