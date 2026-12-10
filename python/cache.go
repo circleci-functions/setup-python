@@ -34,7 +34,7 @@ func toolCacheDir(unix string, windows ...string) (string, error) {
 
 // VenvPaths returns the directories holding pm's virtual environment(s).
 // appDir is the project directory, used for pipenv's in-project layout and
-// uv's default. override, when non-empty, replaces the detected paths for
+// uv's fallback when VenvPathsFor can't ask uv. override, when non-empty, replaces the detected paths for
 // any manager. Returns nil for pip and pip-dist, which install globally.
 func VenvPaths(pm PackageManager, appDir string, override []string) ([]string, error) {
 	if len(override) > 0 {

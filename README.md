@@ -277,7 +277,7 @@ per manager before installing and saves them back afterwards — the virtualenv
 | pip / pip-dist | _(none — pip has no venv)_ | `~/.cache/pip` | `--pip-dependency-file` |
 | pipenv | `$WORKON_HOME`, else `~/.local/share/virtualenvs` (or `<app-dir>/.venvs` when `PIPENV_VENV_IN_PROJECT` is set) | `~/.cache/pip`, `~/.cache/pipenv` | `Pipfile.lock` |
 | poetry | `~/.cache/pypoetry/virtualenvs` | `~/.cache/pip` | `poetry.lock` |
-| uv | `<app-dir>/.venv` (or `$CIRCLE_WORKING_DIRECTORY/.venv`) | `~/.cache/uv` | `uv.lock` |
+| uv | The project environment uv reports: the workspace root's `.venv`, or `$UV_PROJECT_ENVIRONMENT`. If uv can't report it, `<app-dir>/.venv` (or `$CIRCLE_WORKING_DIRECTORY/.venv`) | `~/.cache/uv` | `uv.lock` |
 
 The cache key is computed from that manager's lockfile — so a dependency change
 refreshes the cache on its own — plus `$CIRCLE_BRANCH` and the Python version by

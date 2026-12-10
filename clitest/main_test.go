@@ -181,7 +181,11 @@ func stubVenvTool(t *testing.T, env map[string]string, tool, venv string, failIn
 		cases = "'--venv') " + report + ";;\n'install') " + install + ";;\n"
 	case "uv":
 		if venv != "" {
-			report = "printf 'Would use project environment at: %s\\n' '" + venv + "' >&2"
+			verb := "create"
+			if _, err := os.Stat(venv); err == nil {
+				verb = "use"
+			}
+			report = "printf 'Would " + verb + " project environment at: %s\\n' '" + venv + "' >&2"
 		}
 		cases = "'sync --dry-run --frozen --offline') " + report + ";;\n'sync') " + install + ";;\n"
 	default:
