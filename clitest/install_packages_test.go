@@ -110,8 +110,8 @@ func TestCLI_InstallPackages_CacheFlags(t *testing.T) {
 
 // TestCLI_InstallPackages_InstallArgs checks the binary and argv the CLI hands
 // each package manager, observed through the recording stub. --cache=false
-// keeps the log to just the install invocation (no python-version probe for
-// the cache key).
+// keeps the log to the install invocation and the lookup of the virtualenv (no
+// python-version probe for the cache key).
 func TestCLI_InstallPackages_InstallArgs(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -120,14 +120,15 @@ func TestCLI_InstallPackages_InstallArgs(t *testing.T) {
 		fixture    string
 		extraArgs  []string
 		wantCall   string
+		wantLookup []string
 	}{
 		// --args must be one "--args=value" token: kong otherwise misparses a
 		// value starting with "--" as the next flag.
 		{name: "pip", pkgManager: "pip", fixture: "pip", extraArgs: []string{"--args=--no-deps --quiet"}, wantCall: "pip install -r requirements.txt --no-deps --quiet"},
 		{name: "pip-dist", pkgManager: "pip-dist", fixture: "pip-dist", wantCall: "pip install -e ."},
-		{name: "poetry", pkgManager: "poetry", tool: "poetry", fixture: "poetry", wantCall: "poetry install --no-ansi"},
-		{name: "pipenv", pkgManager: "pipenv", tool: "pipenv", fixture: "pipenv", wantCall: "pipenv install"},
-		{name: "uv", pkgManager: "uv", tool: "uv", fixture: "uv", wantCall: "uv sync"},
+		{name: "poetry", pkgManager: "poetry", tool: "poetry", fixture: "poetry", wantCall: "poetry install --no-ansi", wantLookup: []string{"poetry env info --path"}},
+		{name: "pipenv", pkgManager: "pipenv", tool: "pipenv", fixture: "pipenv", wantCall: "pipenv install", wantLookup: []string{"pipenv --venv"}},
+		{name: "uv", pkgManager: "uv", tool: "uv", fixture: "uv", wantCall: "uv sync", wantLookup: []string{"uv sync --dry-run --frozen --offline"}},
 	}
 
 	for _, tc := range tests {
@@ -141,8 +142,8 @@ func TestCLI_InstallPackages_InstallArgs(t *testing.T) {
 			assert.NilError(t, err, "output: %s", out)
 
 			calls := stubCalls(t, logPath)
-			assert.Equal(t, len(calls), 1, "expected exactly the install invocation; got: %v", calls)
 			assert.Equal(t, calls[0], tc.wantCall)
+			assert.Equal(t, len(calls), 1+len(tc.wantLookup), "expected the install invocation and the lookup of the virtualenv; got: %v", calls)
 		})
 	}
 }
@@ -160,10 +161,10 @@ func TestCLI_InstallPackages_InstallsPackageManager(t *testing.T) {
 		pyproject  string
 		wantCalls  []string
 	}{
-		{name: "uv", pkgManager: "uv", wantCalls: []string{"pip install uv", "uv sync"}},
-		{name: "pinned uv", pkgManager: "uv", pyproject: "[tool.uv]\nrequired-version = \">=0.5\"\n", wantCalls: []string{"pip install uv>=0.5", "uv sync"}},
-		{name: "pinned poetry", pkgManager: "poetry", pyproject: "[tool.poetry]\nrequires-poetry = \">=2.0\"\n", wantCalls: []string{"pip install poetry>=2.0", "poetry install --no-ansi"}},
-		{name: "pipenv", pkgManager: "pipenv", wantCalls: []string{"pip install pipenv", "pipenv install"}},
+		{name: "uv", pkgManager: "uv", wantCalls: []string{"pip install uv", "uv sync", "uv sync --dry-run --frozen --offline"}},
+		{name: "pinned uv", pkgManager: "uv", pyproject: "[tool.uv]\nrequired-version = \">=0.5\"\n", wantCalls: []string{"pip install uv>=0.5", "uv sync", "uv sync --dry-run --frozen --offline"}},
+		{name: "pinned poetry", pkgManager: "poetry", pyproject: "[tool.poetry]\nrequires-poetry = \">=2.0\"\n", wantCalls: []string{"pip install poetry>=2.0", "poetry install --no-ansi", "poetry env info --path"}},
+		{name: "pipenv", pkgManager: "pipenv", wantCalls: []string{"pip install pipenv", "pipenv install", "pipenv --venv"}},
 	}
 
 	for _, tc := range tests {

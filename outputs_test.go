@@ -9,6 +9,8 @@ import (
 
 	"github.com/circleci-functions/toolkit/functionyaml"
 	"github.com/circleci-functions/toolkit/sdk/sdktest"
+
+	"github.com/circleci-functions/setup-python/python"
 )
 
 func TestSetOutputs(t *testing.T) {
@@ -72,4 +74,23 @@ func TestSetOutput_OutputsUnavailable(t *testing.T) {
 	err := setOutput(context.Background(), srv.Client(), outputs[0].Name, "value")
 	assert.NilError(t, err)
 	assert.Check(t, cmp.Len(srv.Outputs(), 0))
+}
+
+func TestVenvOutputIsDeclared(t *testing.T) {
+	var found bool
+	for _, o := range outputs {
+		if o.Name == "venv" {
+			found = true
+			assert.Check(t, cmp.Equal(o.Type, "string"))
+		}
+	}
+	assert.Check(t, found, "venv is not a declared output")
+}
+
+func TestSetVenvOutput_NoVenv(t *testing.T) {
+	for _, pm := range []python.PackageManager{python.Pip, python.PipDist} {
+		srv := sdktest.NewServer(t)
+		assert.NilError(t, setVenvOutput(context.Background(), srv.Client(), pm, t.TempDir()))
+		assert.Check(t, cmp.Len(srv.Outputs(), 0))
+	}
 }

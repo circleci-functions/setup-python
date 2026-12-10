@@ -34,7 +34,8 @@ type installPackagesCmd struct {
 }
 
 // Run resolves the package manager, restores its cache (unless --cache=false),
-// runs its install command, and saves the cache back.
+// runs its install command, and saves the cache back. It sets the venv output
+// once the install has run, whether or not it succeeded.
 func (c *installPackagesCmd) Run(ctx context.Context, client *sdk.Client) error {
 	if err := c.resolveAppDir(); err != nil {
 		return err
@@ -51,8 +52,13 @@ func (c *installPackagesCmd) Run(ctx context.Context, client *sdk.Client) error 
 
 	cacheKey, paths := c.restoreCache(ctx, client, pm)
 
-	if err := c.installPackages(ctx, pm, binaries); err != nil {
-		return err
+	installErr := c.installPackages(ctx, pm, binaries)
+	outputErr := setVenvOutput(ctx, client, pm, c.AppDir)
+	if installErr != nil {
+		return installErr
+	}
+	if outputErr != nil {
+		return outputErr
 	}
 
 	if cacheKey != "" {
