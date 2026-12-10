@@ -2,6 +2,11 @@ package main
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"gotest.tools/v3/assert"
@@ -63,4 +68,24 @@ func TestResolve_LiveListUnavailable(t *testing.T) {
 	_, err := resolveSpec(t, "3.99")
 	assert.ErrorIs(t, err, pythonversion.ErrNoMatch)
 	assert.ErrorContains(t, err, "could not check uv's current list")
+}
+
+func TestInspectPython(t *testing.T) {
+	bin, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3 on PATH")
+	}
+	version, root, err := inspectPython(context.Background(), bin)
+	assert.NilError(t, err)
+
+	want, err := exec.Command(bin, "--version").Output()
+	assert.NilError(t, err)
+	assert.Check(t, strings.HasPrefix(strings.TrimSpace(string(want)), "Python "+strings.TrimSuffix(version, "t")))
+	_, err = os.Stat(root)
+	assert.NilError(t, err)
+	_, err = os.Stat(filepath.Join(root, "bin"))
+	if runtime.GOOS == "windows" {
+		_, err = os.Stat(filepath.Join(root, "python.exe"))
+	}
+	assert.NilError(t, err, "expected %s to be the root of an install", root)
 }

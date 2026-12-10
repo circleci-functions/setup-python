@@ -161,17 +161,20 @@ again. A cache problem never fails the job. Turn it off with `--cache=false`.
 
 ## Outputs
 
-The default command, `setup-python`, sets two outputs once Python is
-installed. Give the step an `id` and later steps in the job read them with
+The default command, `setup-python`, sets two outputs once Python is installed,
+or, when no version is asked for, once it has found the Python already on
+`PATH`. Give the step an `id` and later steps in the job read them with
 `${{ steps.<id>.outputs.<name> }}`. `install-packages` sets none.
 
 | Output | Type | Holds |
 |--------|------|-------|
-| `version` | string | The exact Python version installed, such as `3.13.1`, or `3.13.1t` for a free-threaded build, not the spec you asked for |
+| `version` | string | The exact Python version installed, or found on `PATH` when none was asked for, such as `3.13.1`, or `3.13.1t` for a free-threaded build, not the spec you asked for |
 | `path` | string | The root directory of the Python install |
 
-They are not set when no version is asked for and the Python already on `PATH`
-is used, since nothing is installed.
+When the Python already on `PATH` is used, they describe that Python in the
+same way: `version` is its exact version, with a `t` suffix for a free-threaded
+build, and `path` is the root of its install, not the virtualenv it runs in. If
+that Python won't report its version, they are not set.
 
 The resolved version is useful in a cache key, where `3.13` or a range does not
 say what was installed:
