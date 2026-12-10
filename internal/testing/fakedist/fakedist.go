@@ -184,7 +184,8 @@ func archiveName(rel Release) string {
 // Archive returns the archive of rel's build, laid out like a real one under
 // a top-level python directory. On Unix, bin/python3.X is a shell script that
 // answers --version, reports $HOME/.local/bin as pip's user scripts directory,
-// and appends any -m invocation to $STUB_LOG, so a test can run it.
+// and appends any -m invocation to $STUB_LOG, so a test can run it. Any -m
+// invocation fails when $STUB_FAIL_M is set.
 func Archive(rel Release) []byte {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
@@ -237,7 +238,7 @@ func pythonScript(version string) string {
 case "$1" in
 --version) echo "Python ` + version + `" ;;
 -c) echo "$HOME/.local/bin" ;;
--m) [ -n "$STUB_LOG" ] && printf 'python %s\n' "$*" >> "$STUB_LOG" ;;
+-m) [ -n "$STUB_LOG" ] && printf 'python %s\n' "$*" >> "$STUB_LOG"; [ -n "$STUB_FAIL_M" ] && exit 1 ;;
 esac
 exit 0
 `

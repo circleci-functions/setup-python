@@ -64,6 +64,12 @@ func (c *installCmd) Run(ctx context.Context, client *sdk.Client) error {
 		return err
 	}
 	c.reportLinked(version, root, linked)
+	if spec.Freethreaded {
+		version += "t"
+	}
+	if err := setOutputs(ctx, client, version, linked.Root); err != nil {
+		return err
+	}
 
 	if c.PipVersion != "" {
 		if err := installPip(ctx, linked.Root, c.PipVersion); err != nil {
@@ -78,10 +84,7 @@ func (c *installCmd) Run(ctx context.Context, client *sdk.Client) error {
 	} else {
 		reportUserInstalls(root, linked.Dir)
 	}
-	if spec.Freethreaded {
-		version += "t"
-	}
-	return setOutputs(ctx, client, version, linked.Root)
+	return nil
 }
 
 // setSystemPythonOutputs sets the outputs for the Python already on PATH, which

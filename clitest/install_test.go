@@ -476,3 +476,31 @@ func TestCLI_Install_SetsOutputsForThePythonOnPath(t *testing.T) {
 		})
 	}
 }
+
+func TestCLI_Install_SetsOutputsWhenPipFails(t *testing.T) {
+	srv, binDir := installEnv(t)
+	s, run := sandbox(t)
+
+	out, err := run(t, map[string]string{"STUB_FAIL_M": "1"}, installArgs(srv, binDir, "--python-version", "3.13", "--pip-version", "24.2")...)
+	assert.Assert(t, err != nil, "expected a non-zero exit; output: %s", out)
+	assert.Assert(t, strings.Contains(out, "install pip 24.2"), "output: %s", out)
+
+	got := s.Cache.Outputs()
+	assert.Check(t, cmp.Equal(got["version"], "3.13.1"))
+	path, _ := got["path"].(string)
+	assert.Check(t, strings.Contains(path, "3.13.1-"), "path %q", path)
+}
+
+func TestCLI_Install_SetsOutputsWhenPipFailsOnACacheHit(t *testing.T) {
+	srv, binDir := installEnv(t)
+	s, run := sandbox(t)
+	args := installArgs(srv, binDir, "--python-version", "3.13", "--pip-version", "24.2")
+
+	out, err := run(t, nil, args...)
+	assert.NilError(t, err, "output: %s", out)
+
+	out, err = run(t, map[string]string{"STUB_FAIL_M": "1"}, args...)
+	assert.Assert(t, err != nil, "expected a non-zero exit; output: %s", out)
+	assert.Check(t, cmp.Equal(s.Cache.Outputs()["version"], "3.13.1"))
+	assert.Check(t, cmp.Contains(s.Cache.Outputs(), "path"))
+}
