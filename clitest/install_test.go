@@ -138,10 +138,11 @@ func TestCLI_Install_UsesThePythonOnPath(t *testing.T) {
 	s := sdktest.NewSandbox(t)
 	pathDir := t.TempDir()
 	//nolint:gosec // test stub; 0700 so it is executable
-	assert.NilError(t, os.WriteFile(filepath.Join(pathDir, "python3"), []byte("#!/bin/sh\necho 'Python 3.11.2'\n"), 0700))
+	assert.NilError(t, os.WriteFile(filepath.Join(pathDir, "python3"), []byte(systemPythonStub("3.11.2", "0", "/opt/python-3.11.2")), 0700))
 
 	out, err := runIn(t, s, t.TempDir(), map[string]string{"PATH": pathDir}, installArgs(srv, binDir, "--pip-version", "24.2")...)
 	assert.NilError(t, err, "output: %s", out)
+	assert.Check(t, cmp.DeepEqual(s.Cache.Outputs(), map[string]any{"version": "3.11.2", "path": "/opt/python-3.11.2"}))
 	assert.Assert(t, strings.Contains(out, "using Python 3.11.2 at "+filepath.Join(pathDir, "python3")), "output: %s", out)
 	assert.Assert(t, strings.Contains(out, "ignoring --pip-version"), "output: %s", out)
 	assert.Equal(t, srv.MetadataFetches(), 0)
@@ -404,4 +405,102 @@ func realPath(t *testing.T, p string) string {
 	r, err := filepath.EvalSymlinks(p)
 	assert.NilError(t, err)
 	return r
+}
+
+func TestCLI_Install_SetsOutputs(t *testing.T) {
+	tests := []struct {
+		name        string
+		args        []string
+		wantVersion string
+	}{
+		{name: "partial spec", args: []string{"--python-version", "3.13"}, wantVersion: "3.13.1"},
+		{name: "free-threaded", args: []string{"--python-version", "3.13t"}, wantVersion: "3.13.1t"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, binDir := installEnv(t)
+			s, run := sandbox(t)
+
+			out, err := run(t, nil, installArgs(srv, binDir, tc.args...)...)
+			assert.NilError(t, err, "output: %s", out)
+
+			got := s.Cache.Outputs()
+			assert.Check(t, cmp.Equal(got["version"], tc.wantVersion))
+			path, _ := got["path"].(string)
+			assert.Check(t, strings.Contains(path, tc.wantVersion+"-"), "path %q", path)
+			assert.Check(t, cmp.Len(got, 2))
+		})
+	}
+}
+
+// systemPythonStub is a python3 that reports version for --version, and for
+// -c answers the way the real one does when asked what it is.
+func systemPythonStub(version, freethreaded, root string) string {
+	return "#!/bin/sh\ncase \"$1\" in\n-c) printf '%s\\n%s\\n%s\\n' '" + version + "' '" + freethreaded + "' '" + root + "';;\n*) echo 'Python " + version + "';;\nesac\n"
+}
+
+func TestCLI_Install_SetsOutputsForThePythonOnPath(t *testing.T) {
+	tests := []struct {
+		name   string
+		script string
+		want   map[string]any
+	}{
+		{
+			name:   "release",
+			script: systemPythonStub("3.12.4", "0", "/usr/local"),
+			want:   map[string]any{"version": "3.12.4", "path": "/usr/local"},
+		},
+		{
+			name:   "free-threaded build",
+			script: systemPythonStub("3.14.3", "1", "/opt/py 3.14t"),
+			want:   map[string]any{"version": "3.14.3t", "path": "/opt/py 3.14t"},
+		},
+		{
+			name:   "python that will not say what it is",
+			script: "#!/bin/sh\ncase \"$1\" in\n-c) exit 1;;\n*) echo 'Python 3.11.2';;\nesac\n",
+			want:   map[string]any{},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, binDir := installEnv(t)
+			s := sdktest.NewSandbox(t)
+			pathDir := t.TempDir()
+			//nolint:gosec // test stub; 0700 so it is executable
+			assert.NilError(t, os.WriteFile(filepath.Join(pathDir, "python3"), []byte(tc.script), 0700))
+
+			out, err := runIn(t, s, t.TempDir(), map[string]string{"PATH": pathDir}, installArgs(srv, binDir)...)
+			assert.NilError(t, err, "output: %s", out)
+			assert.Equal(t, srv.Downloads(), 0)
+			assert.Check(t, cmp.DeepEqual(s.Cache.Outputs(), tc.want))
+		})
+	}
+}
+
+func TestCLI_Install_SetsOutputsWhenPipFails(t *testing.T) {
+	srv, binDir := installEnv(t)
+	s, run := sandbox(t)
+
+	out, err := run(t, map[string]string{"STUB_FAIL_M": "1"}, installArgs(srv, binDir, "--python-version", "3.13", "--pip-version", "24.2")...)
+	assert.Assert(t, err != nil, "expected a non-zero exit; output: %s", out)
+	assert.Assert(t, strings.Contains(out, "install pip 24.2"), "output: %s", out)
+
+	got := s.Cache.Outputs()
+	assert.Check(t, cmp.Equal(got["version"], "3.13.1"))
+	path, _ := got["path"].(string)
+	assert.Check(t, strings.Contains(path, "3.13.1-"), "path %q", path)
+}
+
+func TestCLI_Install_SetsOutputsWhenPipFailsOnACacheHit(t *testing.T) {
+	srv, binDir := installEnv(t)
+	s, run := sandbox(t)
+	args := installArgs(srv, binDir, "--python-version", "3.13", "--pip-version", "24.2")
+
+	out, err := run(t, nil, args...)
+	assert.NilError(t, err, "output: %s", out)
+
+	out, err = run(t, map[string]string{"STUB_FAIL_M": "1"}, args...)
+	assert.Assert(t, err != nil, "expected a non-zero exit; output: %s", out)
+	assert.Check(t, cmp.Equal(s.Cache.Outputs()["version"], "3.13.1"))
+	assert.Check(t, cmp.Contains(s.Cache.Outputs(), "path"))
 }

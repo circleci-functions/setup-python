@@ -40,8 +40,11 @@ type installCmd struct {
 
 func (c *installCmd) Run(ctx context.Context, client *sdk.Client) error {
 	spec, ok, err := c.spec()
-	if err != nil || !ok {
+	if err != nil {
 		return err
+	}
+	if !ok {
+		return c.setSystemPythonOutputs(ctx, client)
 	}
 	platform, err := pythondist.Host()
 	if err != nil {
@@ -61,6 +64,12 @@ func (c *installCmd) Run(ctx context.Context, client *sdk.Client) error {
 		return err
 	}
 	c.reportLinked(version, root, linked)
+	if spec.Freethreaded {
+		version += "t"
+	}
+	if err := setOutputs(ctx, client, version, linked.Root); err != nil {
+		return err
+	}
 
 	if c.PipVersion != "" {
 		if err := installPip(ctx, linked.Root, c.PipVersion); err != nil {
@@ -72,10 +81,55 @@ func (c *installCmd) Run(ctx context.Context, client *sdk.Client) error {
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "setup-python: pyenv rehashes after pip install, so the executables of what pip installs resolve by name\n")
+	} else {
+		reportUserInstalls(root, linked.Dir)
+	}
+	return nil
+}
+
+// setSystemPythonOutputs sets the outputs for the Python already on PATH, which
+// is what a run that asks for no version uses. A Python that won't say what it
+// is leaves the outputs unset rather than failing the step.
+func (c *installCmd) setSystemPythonOutputs(ctx context.Context, client *sdk.Client) error {
+	_, bin, ok := systemPython()
+	if !ok {
 		return nil
 	}
-	reportUserInstalls(root, linked.Dir)
-	return nil
+	version, root, err := inspectPython(ctx, bin)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "setup-python: warning: not setting outputs: %v\n", err)
+		return nil
+	}
+	return setOutputs(ctx, client, version, root)
+}
+
+// inspectProgram prints, one per line, the exact version of the Python that
+// runs it, 1 if it is a free-threaded build and 0 if not, and the root of the
+// install it belongs to rather than the virtualenv it runs in.
+const inspectProgram = `import platform, sys, sysconfig
+print(platform.python_version())
+print(1 if sysconfig.get_config_var("Py_GIL_DISABLED") else 0)
+print(sys.base_prefix)`
+
+// inspectPython asks the Python at bin for the version to report as an output,
+// with a t suffix for a free-threaded build, and the root of its install.
+func inspectPython(ctx context.Context, bin string) (version, root string, err error) {
+	out, err := exec.CommandContext(ctx, bin, "-c", inspectProgram).Output() //nolint:gosec // the python already found on PATH
+	if err != nil {
+		return "", "", fmt.Errorf("inspect %s: %w", bin, err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != 3 {
+		return "", "", fmt.Errorf("inspect %s: unexpected output %q", bin, out)
+	}
+	version, root = strings.TrimSpace(lines[0]), strings.TrimSpace(lines[2])
+	if version == "" || root == "" {
+		return "", "", fmt.Errorf("inspect %s: unexpected output %q", bin, out)
+	}
+	if strings.TrimSpace(lines[1]) == "1" {
+		version += "t"
+	}
+	return version, root, nil
 }
 
 // reportLinked says where Link made the install at root resolvable from.

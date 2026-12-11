@@ -34,7 +34,8 @@ type installPackagesCmd struct {
 }
 
 // Run resolves the package manager, restores its cache (unless --cache=false),
-// runs its install command, and saves the cache back.
+// runs its install command, and saves the cache back. It sets the venv output
+// once the install has run, whether or not it succeeded.
 func (c *installPackagesCmd) Run(ctx context.Context, client *sdk.Client) error {
 	if err := c.resolveAppDir(); err != nil {
 		return err
@@ -49,10 +50,19 @@ func (c *installPackagesCmd) Run(ctx context.Context, client *sdk.Client) error 
 	}
 	fmt.Fprintf(os.Stderr, "setup-python: using package manager %s\n", pm)
 
+	if err := c.ensurePackageManager(ctx, pm, binaries); err != nil {
+		return err
+	}
+
 	cacheKey, paths := c.restoreCache(ctx, client, pm)
 
-	if err := c.installPackages(ctx, pm, binaries); err != nil {
-		return err
+	installErr := c.installPackages(ctx, pm, binaries)
+	outputErr := setVenvOutput(ctx, client, pm, c.AppDir)
+	if installErr != nil {
+		return installErr
+	}
+	if outputErr != nil {
+		return outputErr
 	}
 
 	if cacheKey != "" {
@@ -91,10 +101,10 @@ func (c *installPackagesCmd) resolveAppDir() error {
 
 // cachePaths returns the venv and/or pypi cache paths for pm, per whether
 // --venv-cache/--pypi-cache are set.
-func (c *installPackagesCmd) cachePaths(pm python.PackageManager) ([]string, error) {
+func (c *installPackagesCmd) cachePaths(ctx context.Context, pm python.PackageManager) ([]string, error) {
 	var paths []string
 	if c.VenvCache {
-		venvPaths, err := python.VenvPaths(pm, c.AppDir, c.VenvPath)
+		venvPaths, err := python.VenvPathsFor(ctx, pm, c.AppDir, c.VenvPath)
 		if err != nil {
 			return nil, fmt.Errorf("resolve venv cache paths: %w", err)
 		}
@@ -119,7 +129,7 @@ func (c *installPackagesCmd) restoreCache(ctx context.Context, client *sdk.Clien
 	if !c.Cache {
 		return "", nil
 	}
-	paths, err := c.cachePaths(pm)
+	paths, err := c.cachePaths(ctx, pm)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "setup-python: warning: %v; skipping cache\n", err)
 		return "", nil
@@ -148,16 +158,24 @@ func (c *installPackagesCmd) installPackages(ctx context.Context, pm python.Pack
 	installBin := pm.Binary()
 	if pm == python.Pip || pm == python.PipDist {
 		installBin = binaries.Pip
-	} else if err := ensurePackageManager(ctx, pm, binaries, c.AppDir); err != nil {
-		return err
 	}
 	args := pm.InstallArgs(c.PipDependencyFile, c.PathArgs, splitArgs(c.Args))
 	return runInstall(ctx, installBin, args, c.AppDir)
 }
 
-// ensurePackageManager installs pm with pip when it isn't on PATH, at the
+// ensurePackageManager makes sure pm is on PATH before the cache is restored,
+// since uv has to be there to say which directory its virtualenv cache is.
+// pip and pip-dist are pip itself.
+func (c *installPackagesCmd) ensurePackageManager(ctx context.Context, pm python.PackageManager, binaries python.Binaries) error {
+	if pm == python.Pip || pm == python.PipDist {
+		return nil
+	}
+	return installPackageManager(ctx, pm, binaries, c.AppDir)
+}
+
+// installPackageManager installs pm with pip when it isn't on PATH, at the
 // version the project pins, if any.
-func ensurePackageManager(ctx context.Context, pm python.PackageManager, binaries python.Binaries, appDir string) error {
+func installPackageManager(ctx context.Context, pm python.PackageManager, binaries python.Binaries, appDir string) error {
 	if _, err := exec.LookPath(pm.Binary()); err == nil {
 		return nil
 	}

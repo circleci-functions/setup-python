@@ -158,3 +158,40 @@ func fixtureDir(t *testing.T, pm string) string {
 	}
 	return abs
 }
+
+// stubVenvTool replaces tool's stub with one that also answers the way the real
+// package manager does when asked where its virtualenv is, reporting venv, or
+// failing when venv is empty. failInstall makes its install command fail.
+// Every invocation is still recorded in the stub log.
+func stubVenvTool(t *testing.T, env map[string]string, tool, venv string, failInstall bool) {
+	t.Helper()
+	install := "exit 0"
+	if failInstall {
+		install = "exit 1"
+	}
+	report := "exit 1"
+	if venv != "" {
+		report = "printf '%s\\n' '" + venv + "'"
+	}
+	var cases string
+	switch tool {
+	case "poetry":
+		cases = "'env info --path') " + report + ";;\n'install --no-ansi') " + install + ";;\n"
+	case "pipenv":
+		cases = "'--venv') " + report + ";;\n'install') " + install + ";;\n"
+	case "uv":
+		if venv != "" {
+			verb := "create"
+			if _, err := os.Stat(venv); err == nil {
+				verb = "use"
+			}
+			report = "printf 'Would " + verb + " project environment at: %s\\n' '" + venv + "' >&2"
+		}
+		cases = "'sync --dry-run --frozen --offline') " + report + ";;\n'sync') " + install + ";;\n"
+	default:
+		t.Fatalf("no venv stub for %q", tool)
+	}
+	script := "#!/bin/sh\nprintf '%s %s\\n' \"${0##*/}\" \"$*\" >> \"$STUB_LOG\"\ncase \"$*\" in\n" + cases + "esac\nexit 0\n"
+	//nolint:gosec // test stub; 0700 so it is executable
+	assert.NilError(t, os.WriteFile(filepath.Join(env["PATH"], tool), []byte(script), 0700))
+}

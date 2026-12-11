@@ -159,6 +159,57 @@ again. A cache problem never fails the job. Turn it off with `--cache=false`.
 | `--bin-dir` | (empty) | Link `python` and `pip` into this directory instead of discovering one on `PATH` |
 | `--cache` | true | Set `--cache=false` to disable caching the install |
 
+## Outputs
+
+The default command, `setup-python`, sets two outputs once Python is installed,
+or, when no version is asked for, once it has found the Python already on
+`PATH`. Give the step an `id` and later steps in the job read them with
+`${{ steps.<id>.outputs.<name> }}`. `install-packages` sets one more, `venv`.
+
+| Output | Type | Holds |
+|--------|------|-------|
+| `version` | string | The exact Python version installed, or found on `PATH` when none was asked for, such as `3.13.1`, or `3.13.1t` for a free-threaded build, not the spec you asked for |
+| `path` | string | The root directory of the Python install. It is the Python installation, not a virtualenv on top of it; `$VIRTUAL_ENV` holds the active virtualenv, if there is one |
+| `venv` | string | The absolute path of the project's virtualenv. Only `install-packages` sets it, and only for poetry, pipenv and uv; pip and pip-dist have no virtualenv |
+
+When the Python already on `PATH` is used, they describe that Python in the
+same way: `version` is its exact version, with a `t` suffix for a free-threaded
+build, and `path` is the root of its install, not the virtualenv it runs in. If
+that Python won't report its version, they are not set.
+
+The resolved version is useful in a cache key, where `3.13` or a range does not
+say what was installed:
+
+```yaml
+- setup-python:
+    id: python
+    with:
+      python-version: "3.13"
+- restore_cache:
+    key: v1-deps-{{ checksum "requirements.txt" }}-${{ steps.python.outputs.version }}
+- run: pip install -r requirements.txt
+- save_cache:
+    key: v1-deps-{{ checksum "requirements.txt" }}-${{ steps.python.outputs.version }}
+    paths:
+      - ~/.cache/pip
+```
+
+`install-packages` asks the package manager where the project's virtualenv is
+once the install has run, so `venv` is set even when the install fails, as long
+as the virtualenv exists. If the package manager can't say, a warning is logged
+and `venv` is left unset.
+
+A later step can run the project's tools from the virtualenv without activating
+it:
+
+```yaml
+- setup-python/install-packages:
+    id: deps
+    with:
+      package-manager: poetry
+- run: "${{ steps.deps.outputs.venv }}/bin/pytest"
+```
+
 ## Installing dependencies
 
 `install-packages` detects the package manager from the files in `--app-dir`,
@@ -226,7 +277,7 @@ per manager before installing and saves them back afterwards — the virtualenv
 | pip / pip-dist | _(none — pip has no venv)_ | `~/.cache/pip` | `--pip-dependency-file` |
 | pipenv | `$WORKON_HOME`, else `~/.local/share/virtualenvs` (or `<app-dir>/.venvs` when `PIPENV_VENV_IN_PROJECT` is set) | `~/.cache/pip`, `~/.cache/pipenv` | `Pipfile.lock` |
 | poetry | `~/.cache/pypoetry/virtualenvs` | `~/.cache/pip` | `poetry.lock` |
-| uv | `<app-dir>/.venv` (or `$CIRCLE_WORKING_DIRECTORY/.venv`) | `~/.cache/uv` | `uv.lock` |
+| uv | The project environment uv reports: the workspace root's `.venv`, or `$UV_PROJECT_ENVIRONMENT`. If uv can't report it, `<app-dir>/.venv` (or `$CIRCLE_WORKING_DIRECTORY/.venv`) | `~/.cache/uv` | `uv.lock` |
 
 The cache key is computed from that manager's lockfile — so a dependency change
 refreshes the cache on its own — plus `$CIRCLE_BRANCH` and the Python version by

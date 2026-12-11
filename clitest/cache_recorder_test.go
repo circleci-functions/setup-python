@@ -62,6 +62,9 @@ func newCacheRecorder(t *testing.T) (*cacheRecorder, string) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"result": "success"})
 	})
+	mux.HandleFunc("/step/output/set", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
 
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
